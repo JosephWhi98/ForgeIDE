@@ -60,7 +60,11 @@ export const THEMES: Theme[] = [
   // Warm umber, cream and lamplight amber with sage strings: sampled from an oil-painting desktop palette.
   { id: 'phaedo', name: 'Phaedo', type: 'dark',
     ui: { window: '#181611', card: '#1e1b16', tab: '#1b1914', hover: '#2a2620', sel: '#3a342b', border: '#322d25', fg: '#dcd5c4', dim: '#8c867b', accent: '#d9a55b', green: '#8fa889', red: '#c4706a', amber: '#e0b36a' },
-    ed: { comment: 'c49d6e', keyword: 'bcb2b6', string: '92a899', number: 'd4935e', type: 'e3b56c', selection: '#3b4245', lineHl: '#25221c', lineNo: '#6f6a60' } }
+    ed: { comment: 'c49d6e', keyword: 'bcb2b6', string: '92a899', number: 'd4935e', type: 'e3b56c', selection: '#3b4245', lineHl: '#25221c', lineNo: '#6f6a60' } },
+  // Northern lights over a dark sea: blue-green blacks, an aurora-green accent, violet keywords and ice-cyan types.
+  { id: 'aurora', name: 'Aurora', type: 'dark',
+    ui: { window: '#0c1317', card: '#111a1f', tab: '#0e161a', hover: '#1b282f', sel: '#243740', border: '#1f2e35', fg: '#d5e2e1', dim: '#8299a0', accent: '#2fb58a', green: '#7fd68a', red: '#ef7a85', amber: '#e6c275' },
+    ed: { comment: '63808a', keyword: 'b79cf5', string: 'a3dc8f', number: 'f2a272', type: '62cfdb', selection: '#1e444d', lineHl: '#172228', lineNo: '#465c63' } }
 ]
 export const ACCENTS = ['#3574f0', '#7c5cff', '#d6409f', '#e5484d', '#f08c3a', '#e0b04f', '#30a46c', '#12a5b4']
 

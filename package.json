@@ -1,6 +1,6 @@
 {
   "name": "custom-ide",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Forge: an IDE for C#, C++ and general development with an integrated Claude terminal",
   "main": "out/main/index.js",
