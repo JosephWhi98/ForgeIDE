@@ -17,6 +17,7 @@ import { initTests } from './tests'
 import { settings, applySettings, sanitize, currentTermTheme, TERM_FONT } from './settings'
 import { themeById } from './themes'
 import { openSettingsPage } from './settings-ui'
+import { upd, initUpdates, onUpdateChange, updateAvailable, setRestartGuard } from './update'
 import { initGit } from './git-ui'
 import { LOGO_SVG } from './logo'
 import { showMenu, showPopup, closeMenu, promptText, confirmBox, type MenuItem } from './ui'
@@ -1368,8 +1369,27 @@ const applyAll = () => applySettings(editor, (st) => {
   const key = `${look.opacity < 100}|${look.blur}|${look.dark}`
   if (key !== lastLook) { lastLook = key; api.setWindowLook(look) }
 })
-const openSettings = (group?: string) => openSettingsPage(() => { applyAll(); persist() }, group)
+const openSettings = (group?: string) => openSettingsPage(() => { applyAll(); showUpdate(); persist() }, group)
 $('open-settings').onclick = () => openSettings()
+
+// ---------- updates (Tauri build): a status bar item and a dot on the gear when a newer release is out ----------
+function showUpdate(): void {
+  const on = updateAvailable()
+  const sb = $('sb-update')
+  sb.style.display = on ? '' : 'none'
+  sb.textContent = on ? `Update ${upd.info!.latest}` : ''
+  $('open-settings').classList.toggle('has-update', on)
+}
+$('sb-update').onclick = () => openSettings('Updates')
+onUpdateChange(showUpdate)
+// Updating restarts Forge, which would drop unsaved edits in this window.
+setRestartGuard(async () => {
+  const names = [...[...docs.values()].filter((d) => d.dirty).map((d) => d.path), ...[...popouts.values()].flatMap((p) => (p.kind === 'file' && p.dirty ? [p.path] : []))].map(baseName)
+  if (!names.length) return true
+  const shown = names.length > 4 ? `${names.slice(0, 4).join(', ')} and ${names.length - 4} more` : names.join(', ')
+  return confirmBox('Restart Forge to update?', `Unsaved edits in ${shown} will be lost.`, 'Restart')
+})
+initUpdates()
 window.addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key === ',') { e.preventDefault(); openSettings() } })
 window.addEventListener('blur', () => { if (settings.autoSave === 'focus') for (const d of docs.values()) if (d.dirty) void save(d) })
 

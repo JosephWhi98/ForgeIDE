@@ -21,6 +21,7 @@ tauri-plugin-single-instance = "2"
 notify = "8"
 arboard = "3"
 png = "0.18"
+sha2 = "0.10"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

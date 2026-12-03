@@ -163,6 +163,7 @@ kbd { font:12px var(--mono); background:var(--bg-tab); border:1px solid var(--bo
 #sb-crumbs { display:flex; align-items:center; gap:6px; } #sb-crumbs .sep { opacity:.5; }
 #status-msg { opacity:.8; max-width:40vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .sb-item { white-space:nowrap; } .sb-item.err { color:var(--red); }
+#sb-update { color:var(--accent); cursor:pointer; } #sb-update:hover { text-decoration:underline; }
 
 /* ---------- docks ---------- */
 .dock { flex:none; }
@@ -365,6 +366,11 @@ body.start-mode #start { display:flex; } body.start-mode #body { display:none; }
 .sp-row select, .sp-input { background:var(--bg-window); color:inherit; border:1px solid var(--border); border-radius:6px; padding:5px 8px; font:inherit; outline:none; min-width:150px; } .sp-row select:focus, .sp-input:focus { border-color:var(--accent); } input.sp-input[type=number] { width:110px; min-width:0; }
 .sp-range { display:flex; align-items:center; gap:10px; } .sp-range input { width:180px; accent-color:var(--accent); } .sp-range output { min-width:40px; text-align:right; font-variant-numeric:tabular-nums; color:var(--dim); }
 .sp-row input[type=checkbox] { width:16px; height:16px; accent-color:var(--accent); }
+/* Settings > Updates, and the dot on the gear when a newer release is out */
+.upd-actions { display:flex; gap:8px; flex:none; } .upd-actions .chip { border:1px solid var(--border); } .upd-actions .chip.accent { border-color:transparent; } .upd-actions .chip:disabled { opacity:.5; cursor:default; }
+.upd-msg { padding:10px 0 0; font-size:12px; }
+.upd-notes { margin:12px 0 4px; padding:10px 12px; max-height:200px; overflow:auto; white-space:pre-wrap; background:var(--bg-window); border:1px solid var(--border); border-radius:8px; font-size:12px; color:var(--dim); user-select:text; }
+#open-settings { position:relative; } #open-settings.has-update::after { content:''; position:absolute; top:3px; right:3px; width:7px; height:7px; border-radius:50%; background:var(--accent); }
 .theme-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:12px; padding:14px 0 6px; }
 .theme-card { display:flex; flex-direction:column; gap:6px; padding:6px; border-radius:10px; border:2px solid transparent; text-align:left; } .theme-card:hover { background:var(--bg-hover); } .theme-card.on { border-color:var(--accent); }
 .tc-prev { position:relative; height:74px; border-radius:7px; overflow:hidden; border:1px solid var(--border); display:flex; gap:4px; padding:5px; }
@@ -402,7 +408,7 @@ body.tauri.win #toolbar { padding-right:12px; }
 :root[data-ui="omarchy"] { --radius:0px; --gap:8px; }
 :root[data-ui="omarchy"] body { font-family:var(--mono); font-size:12.5px; }
 :root[data-ui="omarchy"] *, :root[data-ui="omarchy"] *::before, :root[data-ui="omarchy"] *::after { border-radius:0 !important; }
-:root[data-ui="omarchy"] .bp-glyph, :root[data-ui="omarchy"] .accent-sw, :root[data-ui="omarchy"] .tc-prev b, :root[data-ui="omarchy"] .tab.dirty:not(:hover) .tclose::after { border-radius:50% !important; }
+:root[data-ui="omarchy"] .bp-glyph, :root[data-ui="omarchy"] .accent-sw, :root[data-ui="omarchy"] .tc-prev b, :root[data-ui="omarchy"] .tab.dirty:not(:hover) .tclose::after, :root[data-ui="omarchy"] #open-settings.has-update::after { border-radius:50% !important; }
 :root[data-ui="omarchy"] #body { padding:0 var(--gap) 0 0; }
 :root[data-ui="omarchy"] .tool-window, :root[data-ui="omarchy"] #editor-card { border-width:2px; transition:border-color .12s; }
 :root[data-ui="omarchy"] .tool-window:focus-within, :root[data-ui="omarchy"] #editor-card:focus-within { border-color:var(--accent); }

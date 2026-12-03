@@ -80,6 +80,17 @@ pub fn shell(command: &str) -> Command {
 #[cfg(not(windows))]
 pub fn shell(command: &str) -> Command { let mut c = Command::new("/bin/sh"); c.args(["-c", command]); c }
 
+/// Opens an address in the default browser.
+pub fn open_url(url: &str) -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    let r = Command::new("open").arg(url).spawn();
+    #[cfg(target_os = "windows")]
+    let r = Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let r = Command::new("xdg-open").arg(url).spawn();
+    r.map(|_| ())
+}
+
 /// The real absolute path (links resolved), or None when it does not exist.
 pub fn canon(p: impl AsRef<Path>) -> Option<String> {
     let s = std::fs::canonicalize(p).ok()?.to_string_lossy().into_owned();

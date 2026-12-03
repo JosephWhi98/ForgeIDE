@@ -38,6 +38,7 @@ None of these are needed for debugging.
 
 ## Good to know
 - Settings: the gear button, or Ctrl+, .
+- Updates: when a newer version is out, **Update x.y.z** appears in the status bar. Settings > Updates > **Update now** downloads it, replaces the files in this folder and restarts Forge. The folder must be one Forge can write to (not `Program Files`).
 - The **Scripts** button above the file tree shows only your `.cs` files under `Assets`. The box next to it searches files by name.
 - Your settings and recent projects are stored in `%APPDATA%\custom-ide`. Deleting the Forge folder does not remove them.
 - A terminal, Claude window or file can be moved into its own window: the pop-out button in a terminal's header, or right-click a file tab > **Open in New Window**. Closing that window puts it back.

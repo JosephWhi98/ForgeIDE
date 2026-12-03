@@ -45,11 +45,5 @@ pub fn headroom_dashboard(custom: Option<String>) -> Value {
         return fail(if o.ok { "Headroom did not report a dashboard address.".into() } else { format!("Headroom: {}", o.stderr.trim()) });
     };
     if out.to_lowercase().contains("no proxy responding") { return fail("The Headroom proxy is not running. Start Claude with Headroom turned on first.".into()); }
-    #[cfg(target_os = "macos")]
-    let r = std::process::Command::new("open").arg(&url).spawn();
-    #[cfg(target_os = "windows")]
-    let r = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", &url]).spawn();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let r = std::process::Command::new("xdg-open").arg(&url).spawn();
-    match r { Ok(_) => json!({ "ok": true }), Err(e) => fail(format!("Could not open the browser: {e}")) }
+    match crate::util::open_url(&url) { Ok(_) => json!({ "ok": true }), Err(e) => fail(format!("Could not open the browser: {e}")) }
 }

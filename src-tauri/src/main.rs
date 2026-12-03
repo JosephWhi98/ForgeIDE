@@ -16,6 +16,7 @@ mod tasks;
 mod term;
 mod tests;
 mod treewatch;
+mod update;
 mod usage;
 mod util;
 mod windows;
@@ -112,10 +113,12 @@ fn main() {
             tests::tests_projects, tests::tests_list, tests::tests_run, usage::usage_get, headroom::headroom_find, headroom::headroom_dashboard,
             debug::debug_find_dll, debug::debug_find_exe, debug::debug_unity_info,
             git::git_status, git::git_diff_lines, git::git_show, git::git_diff_staged, git::git_stage, git::git_unstage, git::git_discard, git::git_commit,
-            git::git_branches, git::git_checkout, git::git_fetch, git::git_pull, git::git_push, git::git_log, git::git_init, git::git_clone
+            git::git_branches, git::git_checkout, git::git_fetch, git::git_pull, git::git_push, git::git_log, git::git_init, git::git_clone,
+            update::update_check, update::update_install, update::update_status, update::update_apply, update::update_open_page
         ])
         .setup(|app| {
             fsx::start_watcher(app.handle().clone());
+            update::cleanup();
             #[cfg(target_os = "macos")]
             dock::install(app.handle());
             if let Ok(code) = std::env::var("IDE_EVAL") {

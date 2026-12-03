@@ -1,10 +1,13 @@
 // The settings page: category list on the left, search box, theme cards and generated controls.
 import { DEFAULTS, SCHEMA, settings, sanitize } from './settings'
 import { THEMES, ACCENTS } from './themes'
+import { upd, updatesSupported, onUpdateChange, checkUpdate, installUpdate } from './update'
 
-const GROUPS = ['Appearance', 'Editor', 'Code', 'Files', 'Terminal', 'Git', 'Claude', 'Local AI', 'General']
+const ALL_GROUPS = ['Appearance', 'Editor', 'Code', 'Files', 'Terminal', 'Git', 'Claude', 'Local AI', 'General', 'Updates']
 
 export function openSettingsPage(onChange: () => void, startGroup = 'Appearance'): void {
+  // The Electron build has no updater, so it has no Updates page either.
+  const GROUPS = ALL_GROUPS.filter((g) => g !== 'Updates' || updatesSupported())
   const back = document.createElement('div')
   back.className = 'modal-back settings-back'
   back.innerHTML = `<div class="settings-page" tabindex="-1">
@@ -81,6 +84,28 @@ export function openSettingsPage(onChange: () => void, startGroup = 'Appearance'
     wrap.appendChild(row('Accent colour', 'Used for selections, links and the Claude button.', sw))
     return wrap
   }
+  // Updates: this version, the newest release, and the buttons to check, install or open the release page.
+  const updates = (): HTMLElement => {
+    const wrap = document.createElement('div')
+    const i = upd.info
+    // Not from inside this render: the check reports straight away, which draws the page again.
+    if (settings.checkUpdates && !i && !upd.checking) setTimeout(() => void checkUpdate(), 0)
+    const status = upd.checking ? 'Checking…' : !i ? 'Not checked yet.' : i.error ? `Could not check: ${i.error}.` : i.newer ? `Version ${i.latest} is available.` : 'Up to date.'
+    const acts = document.createElement('div'); acts.className = 'upd-actions'
+    const btn = (label: string, run: () => void, accent = false) => {
+      const b = document.createElement('button'); b.className = 'chip' + (accent ? ' accent' : ''); b.textContent = label; b.onclick = run; acts.appendChild(b); return b
+    }
+    btn('Check now', () => void checkUpdate(true)).disabled = upd.checking || upd.busy
+    if (i?.newer) {
+      if (i.canInstall) btn('Update now', () => void installUpdate(), true).disabled = upd.busy
+      btn('Release page', () => window.api.updateOpenPage?.())
+    }
+    const why = i?.newer && !i.canInstall && i.why ? ` ${i.why}` : ''
+    wrap.appendChild(row(`Forge ${upd.current}`, status + why + (i?.newer && i.canInstall ? ' Forge restarts to install it, which ends its terminals and Claude sessions: save your work in every window first.' : ''), acts))
+    if (upd.msg) { const m = document.createElement('div'); m.className = 'upd-msg'; m.textContent = upd.msg; wrap.appendChild(m) }
+    if (i?.newer && i.notes) { const n = document.createElement('div'); n.className = 'upd-notes'; n.textContent = i.notes; wrap.appendChild(n) }
+    return wrap
+  }
 
   function render(): void {
     const q = search.value.trim().toLowerCase()
@@ -93,14 +118,17 @@ export function openSettingsPage(onChange: () => void, startGroup = 'Appearance'
     const y = body.scrollTop
     body.innerHTML = ''
     title.textContent = q ? `Results for “${search.value.trim()}”` : group
-    const fields = SCHEMA.filter((f) => (q ? (f.label + ' ' + (f.desc ?? '') + ' ' + f.group).toLowerCase().includes(q) : f.group === group))
+    const fields = SCHEMA.filter((f) => GROUPS.includes(f.group) && (q ? (f.label + ' ' + (f.desc ?? '') + ' ' + f.group).toLowerCase().includes(q) : f.group === group))
     if (!q && group === 'Appearance') body.appendChild(appearance())
     if (q && 'theme appearance accent colour color'.includes(q)) body.appendChild(appearance())
+    if (!q && group === 'Updates') body.appendChild(updates())
     for (const f of fields) body.appendChild(row(f.label, f.desc, control(f)))
     if (!body.children.length) body.innerHTML = '<div class="dbg-empty">No settings match.</div>'
     body.scrollTop = y
   }
-  const close = () => back.remove()
+  // The download's progress and a finished check arrive while the page is open.
+  const offUpdate = onUpdateChange(() => { if (group === 'Updates' && !search.value.trim()) render() })
+  const close = () => { offUpdate(); back.remove() }
   search.oninput = render
   ;(back.querySelector('.sp-close') as HTMLElement).onclick = close
   ;(back.querySelector('.sp-reset') as HTMLElement).onclick = () => { Object.assign(settings, DEFAULTS); onChange(); render() }

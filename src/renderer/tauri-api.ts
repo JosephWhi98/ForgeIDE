@@ -179,7 +179,12 @@ if (T && !(window as any).api) {
     onPopoutFlush: (cb) => on('popout:flush', () => cb()),
     popoutClose: () => fire('popout_close'),
     popoutFocus: (label) => fire('popout_focus', { label }),
-    popoutCloseOwned: () => fire('popout_close_owned')
+    popoutCloseOwned: () => fire('popout_close_owned'),
+    updateCheck: (force) => inv('update_check', { force }),
+    updateInstall: () => inv('update_install'),
+    updateStatus: () => inv('update_status'),
+    updateApply: () => inv('update_apply'),
+    updateOpenPage: () => fire('update_open_page')
   }
   ;(window as any).api = api
 

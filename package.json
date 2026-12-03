@@ -16,6 +16,7 @@
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "package:tauri": "bash scripts/package-tauri.sh",
+    "release": "bash scripts/release.sh",
     "typecheck": "tsc --noEmit",
     "postinstall": "electron-rebuild -f -w node-pty"
   },

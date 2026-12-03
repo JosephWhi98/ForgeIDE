@@ -126,4 +126,16 @@ export type PopoutApi = {
   // Takes a terminal's output over for this window; returns what is on screen and the output length it ends at.
   termAttach?: (id: number) => Promise<{ text: string; end: number } | null>
 }
-export type Api = typeof api & PopoutApi
+// Updates from GitHub releases exist only in the Tauri build (src-tauri/src/update.rs), so these are optional too.
+export type UpdateInfo = { current: string; latest?: string; newer?: boolean; url?: string; notes?: string; canInstall?: boolean; why?: string | null; error?: string }
+export type UpdateApi = {
+  // Newest release; asked for at most once an hour unless `force`.
+  updateCheck?: (force: boolean) => Promise<UpdateInfo>
+  // Starts downloading, checking and unpacking the newest release; updateStatus says how far it is.
+  updateInstall?: () => Promise<{ ok: boolean; error?: string }>
+  updateStatus?: () => Promise<{ current: string; phase: 'idle' | 'download' | 'verify' | 'extract' | 'ready' | 'applying' | 'error'; pct: number; version: string; error: string }>
+  // Swaps in the unpacked update: Forge quits and the new version starts.
+  updateApply?: () => Promise<{ ok: boolean; error?: string }>
+  updateOpenPage?: () => void
+}
+export type Api = typeof api & PopoutApi & UpdateApi

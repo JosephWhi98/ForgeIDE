@@ -11,7 +11,7 @@ export type Settings = {
   autoSave: 'off' | 'focus' | 'delay'; autoSaveDelay: number; formatOnSave: boolean; trimTrailingWhitespace: boolean; insertFinalNewline: boolean
   termFontSize: number; termCursor: 'block' | 'bar' | 'underline'; termScrollback: number
   semanticColors: boolean; inlayHints: boolean; codeLens: boolean
-  startup: 'welcome' | 'last'; gitGutter: boolean; gitColors: boolean; usageBar: boolean
+  startup: 'welcome' | 'last'; gitGutter: boolean; gitColors: boolean; usageBar: boolean; checkUpdates: boolean
   headroom: boolean; headroomPath: string
   aiComplete: boolean; aiUrl: string; aiModel: string; aiAssist: boolean; aiChatModel: string
 }
@@ -24,7 +24,7 @@ export const DEFAULTS: Settings = {
   autoSave: 'off', autoSaveDelay: 1000, formatOnSave: false, trimTrailingWhitespace: false, insertFinalNewline: false,
   termFontSize: 12.5, termCursor: 'block', termScrollback: 5000,
   semanticColors: true, inlayHints: false, codeLens: false,
-  startup: 'welcome', gitGutter: true, gitColors: true, usageBar: true,
+  startup: 'welcome', gitGutter: true, gitColors: true, usageBar: true, checkUpdates: true,
   headroom: false, headroomPath: '',
   aiComplete: true, aiUrl: 'http://localhost:11434', aiModel: 'qwen2.5-coder:1.5b',
   aiAssist: true, aiChatModel: 'qwen2.5-coder:3b'
@@ -79,7 +79,8 @@ export const SCHEMA: Field[] = [
   { group: 'Local AI', key: 'aiUrl', label: 'Ollama address', desc: 'Must be on this machine (localhost or 127.0.0.1).', type: 'text' },
   { group: 'Git', key: 'gitGutter', label: 'Show changes in the editor gutter', type: 'bool' },
   { group: 'Git', key: 'gitColors', label: 'Colour changed files in the explorer', type: 'bool' },
-  { group: 'General', key: 'startup', label: 'On startup', type: 'select', options: [['welcome', 'Show the start screen'], ['last', 'Reopen the last project']] }
+  { group: 'General', key: 'startup', label: 'On startup', type: 'select', options: [['welcome', 'Show the start screen'], ['last', 'Reopen the last project']] },
+  { group: 'Updates', key: 'checkUpdates', label: 'Check for updates', desc: 'Asks GitHub for the newest Forge release a few seconds after launch, and shows it in the status bar when there is one.', type: 'bool' }
 ]
 
 export const TERM_FONT = "'JetBrains Mono', Menlo, Consolas, monospace"
