@@ -1,0 +1,111 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' ipc: http://ipc.localhost http://localhost:* http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; worker-src 'self' blob:; script-src 'self'" />
+    <title>Forge</title>
+  </head>
+  <body>
+    <header id="toolbar">
+      <button id="open-folder" class="chip" title="New project, open folder, recent projects"><span class="avatar" id="avatar">+</span><span id="project-name">Open Folder…</span><span data-icon="chevronDown" class="dim"></span></button>
+      <button id="nav-back" class="icon-btn" title="Back" disabled><span data-icon="back"></span></button>
+      <button id="nav-fwd" class="icon-btn" title="Forward" disabled><span data-icon="forward"></span></button>
+      <div class="spacer"></div>
+      <div id="run-config">
+        <span data-icon="run-config"></span>
+        <select id="task-select" title="Run configuration / task"></select>
+        <button id="run-task" class="icon-btn run" title="Run task"><span data-icon="play"></span></button>
+        <button id="stop-task" class="icon-btn stop" title="Stop" disabled><span data-icon="stop"></span></button>
+      <button id="debug-task" class="icon-btn debug" title="Debug (F5)"><span data-icon="bug"></span></button>
+      </div>
+      <button id="save" class="icon-btn" title="Save"><span data-icon="save"></span></button>
+      <button id="toggle-preview" class="icon-btn" title="Toggle Markdown preview"><span data-icon="eye"></span></button>
+      <button id="find" class="icon-btn" title="Find in Files"><span data-icon="search"></span></button>
+      <button id="open-settings" class="icon-btn" title="Settings (⌘,)"><span data-icon="gear"></span></button>
+      <button id="open-headroom" class="icon-btn" title="Open the Headroom dashboard" hidden><span data-icon="gauge"></span></button>
+    <button id="open-claude" class="chip accent" title="Open Claude in a terminal"><span data-icon="claude"></span><span class="lbl">Claude</span></button>
+    </header>
+
+    <div id="body">
+      <nav id="rail-left" class="rail"><div class="rail-group" id="rail-left-top"></div><div class="rail-group" id="rail-left-bottom"></div></nav>
+      <div id="group-left" class="dock-group v"><aside id="dock-left" class="dock tool-window"></aside><div id="isplit-left" class="split-h"></div><aside id="dock-left2" class="dock tool-window"></aside></div>
+      <div id="split-left" class="split-v"></div>
+
+      <main id="center">
+        <div id="editor-card">
+          <div id="tabbar"><div id="tabs"></div><button id="tabs-list" class="icon-btn small" title="Open files"><span data-icon="chevronDown"></span></button></div>
+          <div id="editor-row">
+            <div id="editor"></div>
+            <div id="preview-split" class="split-v" hidden title="Drag to resize. Double-click to reset."></div>
+            <div id="preview" hidden></div>
+            <div id="welcome">
+              <div class="welcome-title">Forge</div>
+              <table>
+                <tr><td>New project</td><td><kbd id="k-new"></kbd></td></tr>
+                <tr><td>Open a folder</td><td><kbd>Click the project chip</kbd></td></tr>
+                <tr><td>Find in Files</td><td><kbd id="k-find"></kbd></td></tr>
+                <tr><td>Build</td><td><kbd id="k-build"></kbd></td></tr>
+                <tr><td>Back / Forward</td><td><kbd id="k-nav"></kbd></td></tr>
+                <tr><td>Save</td><td><kbd id="k-save"></kbd></td></tr>
+                <tr><td>Move a tool window</td><td><kbd>Drag its tab or icon</kbd></td></tr>
+                <tr><td>Float a tool window</td><td><kbd>Drag it to the middle</kbd></td></tr>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div id="split-bottom" class="split-h"></div>
+        <div id="group-bottom" class="dock-group h"><section id="dock-bottom" class="dock tool-window"></section><div id="isplit-bottom" class="split-v"></div><section id="dock-bottom2" class="dock tool-window"></section></div>
+      </main>
+
+      <div id="split-right" class="split-v"></div>
+      <div id="group-right" class="dock-group v"><aside id="dock-right" class="dock tool-window"></aside><div id="isplit-right" class="split-h"></div><aside id="dock-right2" class="dock tool-window"></aside></div>
+      <nav id="rail-right" class="rail"><div class="rail-group" id="rail-right-top"></div><div class="rail-group"></div></nav>
+    </div>
+
+    <div id="drop-zones" hidden>
+      <div class="dz" data-dock="left"><span>Left · top</span></div>
+      <div class="dz" data-dock="left2"><span>Left · bottom</span></div>
+      <div class="dz" data-dock="right"><span>Right · top</span></div>
+      <div class="dz" data-dock="right2"><span>Right · bottom</span></div>
+      <div class="dz" data-dock="bottom"><span>Bottom · left</span></div>
+      <div class="dz" data-dock="bottom2"><span>Bottom · right</span></div>
+      <div class="dz" data-dock="float"><span>Float</span></div>
+    </div>
+
+    <!-- Tool-window bodies live here until the dock manager moves them into a dock. -->
+    <div id="staging" hidden>
+      <div id="explorer">
+        <div id="tree-bar">
+          <input id="tree-search" placeholder="Search files" spellcheck="false" autocomplete="off">
+          <button id="tree-scripts" class="chip" title="Show only your scripts">Scripts</button>
+        </div>
+        <div id="tree"></div>
+      </div>
+      <div id="problems"></div>
+      <div id="output"></div>
+      <div id="search">
+        <div id="search-bar">
+          <input id="search-input" placeholder="Find in files…" />
+          <label title="Match case"><input type="checkbox" id="search-case" /> Aa</label>
+          <label title="Regex"><input type="checkbox" id="search-regex" /> .*</label>
+          <span id="search-info"></span>
+        </div>
+        <div id="search-results"></div>
+      </div>
+    </div>
+
+    <footer id="status">
+      <span id="sb-crumbs"></span>
+      <span class="spacer"></span>
+      <span id="status-msg"></span>
+      <span id="sb-git" class="sb-item" style="display:none"></span>
+      <span id="sb-problems" class="sb-item" title="Problems"></span>
+      <span id="sb-pos" class="sb-item"></span>
+      <span id="sb-lang" class="sb-item"></span>
+      <span id="sb-eol" class="sb-item"></span>
+      <span id="sb-enc" class="sb-item">UTF-8</span>
+      <span id="sb-indent" class="sb-item"></span>
+    </footer>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

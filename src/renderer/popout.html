@@ -1,0 +1,13 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; worker-src 'self' blob:; script-src 'self'" />
+    <title>Forge</title>
+  </head>
+  <!-- A terminal or file popped out of a project window into its own window (Tauri build). See popout.ts. -->
+  <body class="popout">
+    <div id="pop-root"></div>
+    <script type="module" src="./popout.ts"></script>
+  </body>
+</html>

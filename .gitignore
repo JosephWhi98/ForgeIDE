@@ -1,0 +1,10 @@
+node_modules/
+out/
+dist/
+dist-*/
+.tools/
+.cache/
+src-tauri/target/
+src-tauri/gen/schemas/
+.DS_Store
+*.log
