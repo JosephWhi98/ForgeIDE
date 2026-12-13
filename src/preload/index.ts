@@ -87,8 +87,9 @@ const api = {
   /** Watch a project folder for source/project file changes ('' stops). type: 1 created, 2 changed, 3 deleted. */
   watchTree: (root: string) => ipcRenderer.send('fs:watchTree', root),
   onTreeChanged: (cb: (changes: { path: string; type: 1 | 2 | 3 }[]) => void) => ipcRenderer.on('fs:treeChanged', (_e, c) => cb(c)),
-  lspStart: (key: string, cwd: string): Promise<{ id?: number; error?: string }> =>
-    ipcRenderer.invoke('lsp:start', key, cwd),
+  /** Starts the `from`-th installed server for `key` (0: the preferred one). `next` is set when another one is installed after it. */
+  lspStart: (key: string, cwd: string, from = 0): Promise<{ id?: number; error?: string; next?: number }> =>
+    ipcRenderer.invoke('lsp:start', key, cwd, from),
   lspRequest: (id: number, method: string, params: unknown): Promise<any> =>
     ipcRenderer.invoke('lsp:request', id, method, params),
   lspNotify: (id: number, method: string, params: unknown) => ipcRenderer.send('lsp:notify', id, method, params),

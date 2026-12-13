@@ -1,12 +1,35 @@
 import { ChildProcess, spawn } from 'child_process'
+import { accessSync, statSync, constants } from 'fs'
 import { homedir } from 'os'
 import { join, delimiter } from 'path'
 import { ipcMain } from 'electron'
 
-// Server definitions keyed by server key. Overridable later via settings.
-const SERVERS: Record<string, { command: string; args: string[] }> = {
-  clangd: { command: 'clangd', args: ['--background-index', '--header-insertion=never'] },
-  csharp: { command: 'csharp-ls', args: [] }
+// Language servers per key (SERVER_FOR in src/renderer/lsp.ts), in order of preference: the first one found on PATH runs.
+// Keep in step with lsp_servers in src-tauri/src/rpc.rs.
+const SERVERS: Record<string, [command: string, args: string[]][]> = {
+  clangd: [['clangd', ['--background-index', '--header-insertion=never']]],
+  csharp: [['csharp-ls', []]],
+  rust: [['rust-analyzer', []]],
+  // TypeScript 7 has no tsserver for typescript-language-server to drive, but its tsc is a language server itself.
+  typescript: [['typescript-language-server', ['--stdio']], ['tsc', ['--lsp', '--stdio']], ['tsgo', ['--lsp', '--stdio']]],
+  python: [['pyright-langserver', ['--stdio']], ['basedpyright-langserver', ['--stdio']], ['pylsp', []], ['jedi-language-server', []]],
+  swift: [['sourcekit-lsp', []]],
+  bash: [['bash-language-server', ['start']]],
+  toml: [['taplo', ['lsp', 'stdio']]],
+  cmake: [['cmake-language-server', []]]
+}
+const isWin = process.platform === 'win32'
+// On Windows npm installs programs as .cmd files, which only a shell can start.
+function findOnPath(name: string, path: string): string | null {
+  const exts = isWin ? ['.exe', '.cmd', '.bat', ''] : ['']
+  for (const dir of path.split(delimiter)) {
+    if (!dir) continue
+    for (const e of exts) {
+      const p = join(dir, name + e)
+      try { if (statSync(p).isFile()) { if (!isWin) accessSync(p, constants.X_OK); return p } } catch { /* not here */ }
+    }
+  }
+  return null
 }
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void }
@@ -77,6 +100,8 @@ class LspProcess {
       if (msg.method === 'workspace/configuration') result = (msg.params?.items ?? []).map(() => null)
       // Edits the server wants applied (the result of a quick fix command): the page applies them.
       if (msg.method === 'workspace/applyEdit') { result = { applied: true }; this.emit('lsp:notification', this.id, msg.method, msg.params) }
+      // Diagnostics changed (pull diagnostics): the page asks for them again.
+      if (msg.method === 'workspace/diagnostic/refresh') this.emit('lsp:notification', this.id, msg.method, msg.params)
       this.send({ id: msg.id, result })
     } else if (msg.method) {
       this.emit('lsp:notification', this.id, msg.method, msg.params)
@@ -94,20 +119,25 @@ export function registerLsp(emit: (channel: string, ...args: unknown[]) => void)
   const procs = new Map<number, LspProcess>()
   let nextProc = 1
 
-  ipcMain.handle('lsp:start', async (_e, key: string, cwd: string) => {
-    const def = SERVERS[key]
-    if (!def) return { error: `No server configured for "${key}"` }
-    const env = { ...process.env, PATH: [process.env.PATH, join(homedir(), '.dotnet', 'tools')].join(delimiter) }
-    const proc = spawn(def.command, def.args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] })
+  ipcMain.handle('lsp:start', async (_e, key: string, cwd: string, from = 0) => {
+    const defs = SERVERS[key]
+    if (!defs) return { error: `No server configured for "${key}"` }
+    // Where `dotnet tool install` and `cargo install`/rustup put programs (csharp-ls, rust-analyzer), in case the login shell's PATH lacks them.
+    const PATH = [process.env.PATH, join(homedir(), '.dotnet', 'tools'), join(homedir(), '.cargo', 'bin')].join(delimiter)
+    const found = defs.map(([c, a]) => [findOnPath(c, PATH), a] as const).filter((x): x is [string, string[]] => !!x[0])
+    if (!found.length) return { error: `"${defs[0][0]}" not found on PATH` }
+    if (from >= found.length) return { error: 'no other server to try' }
+    const [command, args] = found[from]
+    const viaShell = isWin && /\.(cmd|bat)$/i.test(command)
+    const proc = spawn(viaShell ? `"${command}"` : command, args, { cwd, env: { ...process.env, PATH }, stdio: ['pipe', 'pipe', 'pipe'], shell: viaShell, windowsHide: true })
     const err = await new Promise<string | null>((resolve) => {
       proc.once('spawn', () => resolve(null))
-      proc.once('error', (e: NodeJS.ErrnoException) =>
-        resolve(e.code === 'ENOENT' ? `"${def.command}" not found on PATH` : e.message))
+      proc.once('error', (e: NodeJS.ErrnoException) => resolve(e.message))
     })
     if (err) return { error: err }
     const id = nextProc++
     procs.set(id, new LspProcess(id, proc, emit))
-    return { id }
+    return { id, next: from + 1 < found.length ? from + 1 : undefined }
   })
   ipcMain.handle('lsp:request', async (_e, id: number, method: string, params: unknown) => {
     const p = procs.get(id)

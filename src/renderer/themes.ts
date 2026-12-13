@@ -86,7 +86,11 @@ function defineMonacoTheme(t: Theme, clear: boolean): void {
       ...['method', 'function', 'member'].map((token) => ({ token, foreground: t.ui.accent.slice(1) })),
       ...['enumMember', 'enumConstant', 'constant', 'macro'].map((token) => ({ token, foreground: t.ed.number })),
       { token: 'parameter', fontStyle: 'italic' }, { token: 'namespace', foreground: t.ui.dim.slice(1) },
-      { token: 'event', foreground: t.ui.amber.slice(1) }, { token: 'stringEscapeCharacter', foreground: t.ed.number }
+      { token: 'event', foreground: t.ui.amber.slice(1) }, { token: 'stringEscapeCharacter', foreground: t.ed.number },
+      // Extra token types rust-analyzer and typescript-language-server send.
+      ...['builtinType', 'typeAlias', 'selfTypeKeyword', 'trait'].map((token) => ({ token, foreground: t.ed.type })),
+      ...['selfKeyword', 'lifetime', 'boolean', 'builtinAttribute'].map((token) => ({ token, foreground: t.ed.keyword })),
+      { token: 'decorator', foreground: t.ui.amber.slice(1) }
     ],
     colors: {
       'editor.background': t.ui.card, 'editor.foreground': t.ui.fg, 'editorGutter.background': t.ui.card,

@@ -1,6 +1,6 @@
 // Language servers (LSP) and debug adapters (DAP) both speak "Content-Length" framed JSON over stdio.
 // This module only does process + framing; request/response matching lives in the UI layer.
-use crate::util::{hide_window, home, on_path, path_with_dotnet_tools, tools_dirs};
+use crate::util::{find_on_path, hide_window, home, on_path, path_with_tools, tools_dirs};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -52,10 +52,31 @@ fn unity_candidates(app: &AppHandle) -> Vec<Launch> {
     }
     out
 }
+/// Language servers per key, in order of preference. Keep in step with SERVERS in src/main/lsp.ts.
+fn lsp_servers(key: &str) -> Vec<(&'static str, &'static [&'static str])> {
+    match key {
+        "clangd" => vec![("clangd", &["--background-index", "--header-insertion=never"])],
+        "csharp" => vec![("csharp-ls", &[])],
+        "rust" => vec![("rust-analyzer", &[])],
+        // TypeScript 7 has no tsserver for typescript-language-server to drive, but its tsc is a language server itself.
+        "typescript" => vec![("typescript-language-server", &["--stdio"]), ("tsc", &["--lsp", "--stdio"]), ("tsgo", &["--lsp", "--stdio"])],
+        "python" => vec![("pyright-langserver", &["--stdio"]), ("basedpyright-langserver", &["--stdio"]), ("pylsp", &[]), ("jedi-language-server", &[])],
+        "swift" => vec![("sourcekit-lsp", &[])],
+        "bash" => vec![("bash-language-server", &["start"])],
+        "toml" => vec![("taplo", &["lsp", "stdio"])],
+        "cmake" => vec![("cmake-language-server", &[])],
+        _ => vec![],
+    }
+}
 fn candidates(app: &AppHandle, kind: &str, key: &str) -> Vec<Launch> {
     match (kind, key) {
-        ("lsp", "clangd") => vec![("clangd".into(), vec!["--background-index".into(), "--header-insertion=never".into()])],
-        ("lsp", "csharp") => vec![("csharp-ls".into(), vec![])],
+        // Language servers: the first one found on PATH runs. Keys match SERVER_FOR in src/renderer/lsp.ts.
+        ("lsp", key) => {
+            let path = path_with_tools();
+            lsp_servers(key).into_iter()
+                .filter_map(|(c, a)| find_on_path(c, &path).map(|p| (p.to_string_lossy().into_owned(), a.iter().map(|x| x.to_string()).collect())))
+                .collect()
+        }
         ("dap", "lldb") => lldb_candidates(app),
         ("dap", "netcoredbg") => netcoredbg_candidates(app),
         ("dap", "unity") => unity_candidates(app),
@@ -65,7 +86,7 @@ fn candidates(app: &AppHandle, kind: &str, key: &str) -> Vec<Launch> {
 
 #[tauri::command(async)]
 pub fn dap_check(app: AppHandle, key: String) -> Value {
-    let path = path_with_dotnet_tools();
+    let path = path_with_tools();
     if key == "unity" {
         // The adapter itself needs the .NET runtime, so both must be present.
         let c = unity_candidates(&app);
@@ -78,14 +99,19 @@ pub fn dap_check(app: AppHandle, key: String) -> Value {
 }
 
 #[tauri::command(async)]
-pub fn rpc_start(window: WebviewWindow, kind: String, key: String, cwd: String) -> Value {
+/// `from` skips the first candidates (the page asks for the next one when a server starts but fails to initialise).
+pub fn rpc_start(window: WebviewWindow, kind: String, key: String, cwd: String, from: Option<usize>) -> Value {
     let app = window.app_handle().clone();
     let cands = candidates(&app, &kind, &key);
-    if cands.is_empty() { return json!({ "error": format!("Nothing configured for \"{key}\"") }); }
+    if cands.is_empty() {
+        if let Some((first, _)) = lsp_servers(&key).first().filter(|_| kind == "lsp") { return json!({ "error": format!("\"{first}\" not found on PATH") }); }
+        return json!({ "error": format!("Nothing configured for \"{key}\"") });
+    }
     let mut last = String::new();
-    for (command, args) in cands {
+    let count = cands.len();
+    for (index, (command, args)) in cands.into_iter().enumerate().skip(from.unwrap_or(0)) {
         let mut cmd = Command::new(&command);
-        cmd.args(&args).current_dir(&cwd).env("PATH", path_with_dotnet_tools()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        cmd.args(&args).current_dir(&cwd).env("PATH", path_with_tools()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         hide_window(&mut cmd);
         let mut child = match cmd.spawn() {
             Ok(c) => c,
@@ -116,9 +142,9 @@ pub fn rpc_start(window: WebviewWindow, kind: String, key: String, cwd: String) 
             if let Some(mut p) = procs().lock().unwrap().remove(&id) { let _ = p.child.kill(); let _ = p.child.wait(); }
             crate::windows::emit(&app2, &label, "rpc:exit", json!([id]));
         });
-        return json!({ "id": id });
+        return if index + 1 < count { json!({ "id": id, "next": index + 1 }) } else { json!({ "id": id }) };
     }
-    json!({ "error": if last.is_empty() { "could not be started".to_string() } else { last } })
+    json!({ "error": if !last.is_empty() { last } else if from.unwrap_or(0) > 0 { "no other server to try".to_string() } else { "could not be started".to_string() } })
 }
 #[tauri::command]
 pub fn rpc_send(id: u32, body: String) -> bool {

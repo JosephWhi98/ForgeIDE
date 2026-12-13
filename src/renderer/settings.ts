@@ -1,6 +1,7 @@
 // User settings: schema (drives the settings page), validation and applying them to the editor.
 import * as monaco from 'monaco-editor'
 import { THEMES, applyTheme, themeById, termTheme } from './themes'
+import { insertSpacesFor } from './lang'
 
 export type Settings = {
   theme: string; accent: string; uiStyle: 'omarchy' | 'forge'; windowOpacity: number; windowBlur: boolean
@@ -123,7 +124,7 @@ export function applySettings(editor: monaco.editor.IStandaloneCodeEditor, extra
     cursorBlinking: settings.cursorBlinking, smoothScrolling: settings.smoothScrolling, mouseWheelZoom: settings.mouseWheelZoom,
     'semanticHighlighting.enabled': settings.semanticColors, inlayHints: { enabled: settings.inlayHints ? 'on' : 'off' }, codeLens: settings.codeLens
   })
-  monaco.editor.getModels().forEach((m) => m.updateOptions({ tabSize: settings.tabSize, insertSpaces: settings.insertSpaces }))
+  monaco.editor.getModels().forEach((m) => m.updateOptions({ tabSize: settings.tabSize, insertSpaces: insertSpacesFor(m.getLanguageId(), settings.insertSpaces) }))
   extra?.(settings)
   formatHook?.()
   void t

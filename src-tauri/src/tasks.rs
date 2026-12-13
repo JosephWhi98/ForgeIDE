@@ -14,6 +14,22 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 #[derive(Serialize)]
 pub struct TaskDef { label: String, command: String, cwd: String, #[serde(skip_serializing_if = "Option::is_none")] group: Option<String>, #[serde(skip_serializing_if = "Option::is_none")] project: Option<String> }
 const SKIP: &[&str] = &[".git", "node_modules", "bin", "obj", "out", "dist", ".vs", ".idea", "build", "Pods"];
+const MANIFESTS: &[&str] = &["CMakeLists.txt", "Cargo.toml", "package.json", "Package.swift", "Makefile", "makefile", "GNUmakefile"];
+// npm runs these itself around install/publish/version, or around the script they are named after.
+const LIFECYCLE: &[&str] = &["preinstall", "install", "postinstall", "prepublish", "prepublishOnly", "publish", "postpublish", "prepare", "prepack", "postpack", "preversion", "version", "postversion", "dependencies"];
+fn package_manager(dir: &Path) -> &'static str {
+    if dir.join("pnpm-lock.yaml").is_file() { "pnpm" } else if dir.join("yarn.lock").is_file() { "yarn" }
+    else if dir.join("bun.lockb").is_file() || dir.join("bun.lock").is_file() { "bun" } else { "npm" }
+}
+/// By the first or last part of the name: "build", "build:web" and "web:build" all build.
+fn script_group(name: &str) -> &'static str {
+    let (first, last) = (name.split(':').next().unwrap_or(name), name.rsplit(':').next().unwrap_or(name));
+    // `w` starts the part and is followed by nothing or a non-word character ("build-x" yes, "builder" no).
+    let starts = |part: &str, w: &str| part.strip_prefix(w).map(|r| !r.starts_with(|c: char| c.is_alphanumeric() || c == '_')).unwrap_or(false);
+    let is = |ws: &[&str]| ws.iter().any(|w| starts(first, w) || starts(last, w));
+    if is(&["build", "compile", "bundle", "package"]) { "build" } else if is(&["test"]) { "test" }
+    else if is(&["dev", "start", "serve", "preview", "watch"]) { "run" } else { "other" }
+}
 
 fn find_files(dir: &Path, d: usize, out: &mut Vec<PathBuf>) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
@@ -21,7 +37,7 @@ fn find_files(dir: &Path, d: usize, out: &mut Vec<PathBuf>) {
         let name = e.file_name().to_string_lossy().into_owned();
         let p = e.path();
         if p.is_dir() { if d < 3 && !SKIP.contains(&name.as_str()) { find_files(&p, d + 1, out); } }
-        else { let l = name.to_lowercase(); if l.ends_with(".sln") || l.ends_with(".csproj") || name == "CMakeLists.txt" { out.push(p); } }
+        else { let l = name.to_lowercase(); if l.ends_with(".sln") || l.ends_with(".csproj") || MANIFESTS.contains(&name.as_str()) { out.push(p); } }
     }
 }
 fn s(p: &Path) -> String { p.to_string_lossy().into_owned() }
@@ -73,6 +89,45 @@ pub fn task_detect(root: String) -> Vec<TaskDef> {
         t.push(task("CMake: Run".into(), String::new(), dir, "run", Some(f)));
         t.push(task("CMake: Debug".into(), String::new(), dir, "debug", Some(f)));
         t.push(task("CMake: Test (ctest)".into(), "ctest --test-dir build --output-on-failure".into(), dir, "test", None));
+    }
+    // Cargo, npm, SwiftPM and Make projects at the top level or one folder down (a Tauri app keeps its Cargo.toml in src-tauri).
+    let near = |f: &Path| f.parent().map(|d| d == rootp || d.parent() == Some(rootp)).unwrap_or(false);
+    let at = |f: &Path| { let d = f.parent().unwrap_or(rootp); if d == rootp { String::new() } else { format!(" ({})", rel(d)) } };
+    let named = |n: &str| files.iter().filter(|f| f.file_name().map(|x| x == n).unwrap_or(false) && near(f)).cloned().collect::<Vec<_>>();
+    let cargo = named("Cargo.toml");
+    for f in &cargo {
+        let dir = f.parent().unwrap_or(rootp);
+        // A workspace member: the workspace's tasks cover it.
+        if cargo.iter().any(|o| o != f && o.parent() == dir.parent()) && dir != rootp { continue; }
+        let w = at(f);
+        let toml = std::fs::read_to_string(f).unwrap_or_default();
+        t.push(task(format!("Cargo: Build{w}"), "cargo build".into(), dir, "build", None));
+        if toml.lines().any(|l| l.trim_start().starts_with("[[bin]]")) || dir.join("src").join("main.rs").is_file() { t.push(task(format!("Cargo: Run{w}"), "cargo run".into(), dir, "run", None)); }
+        t.push(task(format!("Cargo: Test{w}"), "cargo test".into(), dir, "test", None));
+        t.push(task(format!("Cargo: Check{w}"), "cargo check".into(), dir, "other", None));
+        t.push(task(format!("Cargo: Clippy{w}"), "cargo clippy".into(), dir, "other", None));
+    }
+    for f in named("package.json") {
+        let dir = f.parent().unwrap_or(rootp);
+        let Some(pkg) = std::fs::read_to_string(&f).ok().and_then(|x| serde_json::from_str::<Value>(&x).ok()) else { continue };
+        let (w, pm) = (at(&f), package_manager(dir));
+        t.push(task(format!("{pm}: install{w}"), format!("{pm} install"), dir, "other", None));
+        let Some(scripts) = pkg.get("scripts").and_then(Value::as_object) else { continue };
+        for name in scripts.keys() {
+            let hook = name.strip_prefix("pre").or_else(|| name.strip_prefix("post")).map(|rest| scripts.contains_key(rest)).unwrap_or(false);
+            if LIFECYCLE.contains(&name.as_str()) || hook { continue; }
+            t.push(task(format!("{pm}: {name}{w}"), format!("{pm} run {name}"), dir, script_group(name), None));
+        }
+    }
+    for f in named("Package.swift") {
+        let (dir, w) = (f.parent().unwrap_or(rootp), at(&f));
+        t.push(task(format!("Swift: Build{w}"), "swift build".into(), dir, "build", None));
+        t.push(task(format!("Swift: Run{w}"), "swift run".into(), dir, "run", None));
+        t.push(task(format!("Swift: Test{w}"), "swift test".into(), dir, "test", None));
+    }
+    if files.iter().any(|f| f.parent() == Some(rootp) && f.file_name().map(|n| n == "Makefile" || n == "makefile" || n == "GNUmakefile").unwrap_or(false)) {
+        t.push(task("Make".into(), "make".into(), rootp, "build", None));
+        t.push(task("Make: Clean".into(), "make clean".into(), rootp, "other", None));
     }
     // User-defined tasks: <root>/.ide/tasks.json = [{ "label", "command", "cwd"?, "group"? }]
     if let Some(Value::Array(list)) = std::fs::read_to_string(rootp.join(".ide").join("tasks.json")).ok().and_then(|x| serde_json::from_str::<Value>(&x).ok()) {

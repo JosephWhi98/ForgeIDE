@@ -1,19 +1,56 @@
 import * as monaco from 'monaco-editor'
 import type { Api } from '../preload'
+import { lspLanguageId } from './lang'
 
 const api = (): Api => (window as any).api
 
-// monaco language id -> server key
-const SERVER_FOR: Record<string, string> = { c: 'clangd', cpp: 'clangd', csharp: 'csharp' }
-const LANGS_FOR: Record<string, string[]> = { clangd: ['c', 'cpp'], csharp: ['csharp'] }
+// monaco language id -> server key. The commands each key starts are in src/main/lsp.ts and src-tauri/src/rpc.rs.
+const SERVER_FOR: Record<string, string> = {
+  c: 'clangd', cpp: 'clangd', 'objective-c': 'clangd', csharp: 'csharp', rust: 'rust', typescript: 'typescript', javascript: 'typescript',
+  python: 'python', swift: 'swift', shell: 'bash', toml: 'toml', cmake: 'cmake'
+}
+const LANGS_FOR: Record<string, string[]> = {}
+for (const [lang, key] of Object.entries(SERVER_FOR)) (LANGS_FOR[key] ??= []).push(lang)
 // Files each server wants to hear about when they change on disk outside the editor.
-const WATCHED: Record<string, RegExp> = { clangd: /\.(c|cc|cpp|cxx|h|hh|hpp|hxx)$/i, csharp: /\.(cs|csproj|slnx?|props|targets)$/i }
+const WATCHED: Record<string, RegExp> = {
+  clangd: /\.(c|cc|cpp|cxx|h|hh|hpp|hxx|m|mm)$|compile_commands\.json$/i, csharp: /\.(cs|csproj|slnx?|props|targets)$/i,
+  rust: /\.rs$|Cargo\.(toml|lock)$/, typescript: /\.[cm]?[jt]sx?$|(package|tsconfig|jsconfig)\.json$/i, python: /\.pyi?$|pyproject\.toml$|pyrightconfig\.json$/i,
+  swift: /\.swift$/, bash: /\.(sh|bash|zsh)$/, toml: /\.toml$/, cmake: /CMakeLists\.txt$|\.cmake$/i
+}
+// Shown when a server is not installed (or starts and exits straight away, as rustup's proxy does without the component).
+const SERVER_NAME: Record<string, string> = {
+  clangd: 'clangd', csharp: 'csharp-ls', rust: 'rust-analyzer', typescript: 'TypeScript language server', python: 'Python language server',
+  swift: 'sourcekit-lsp', bash: 'bash-language-server', toml: 'taplo', cmake: 'cmake-language-server'
+}
+const INSTALL: Record<string, string> = {
+  clangd: 'macOS: xcode-select --install; Windows: install LLVM',
+  csharp: 'dotnet tool install --global csharp-ls',
+  rust: 'rustup component add rust-analyzer',
+  typescript: 'npm install -g typescript (TypeScript 7 is its own language server; with TypeScript 5 or 6 also install typescript-language-server)',
+  python: 'npm install -g pyright (or pip install basedpyright, or pip install python-lsp-server)',
+  swift: 'it comes with Xcode or the Swift toolchain',
+  bash: 'npm install -g bash-language-server',
+  toml: 'brew install taplo (or cargo install taplo-cli --locked --features lsp)',
+  cmake: 'pip install cmake-language-server'
+}
+const failed = (key: string, why: string) => onStatus(`${SERVER_NAME[key] ?? key}: ${why}. To install: ${INSTALL[key] ?? 'see the README'}`)
+// Monaco has its own TypeScript/JavaScript service. It knows nothing about the project (node_modules, tsconfig), so it is
+// what runs until typescript-language-server is up, and is switched off after that so the two don't both answer.
+function builtinTypeScript(on: boolean): void {
+  for (const d of [monaco.typescript.typescriptDefaults, monaco.typescript.javascriptDefaults]) d.setModeConfiguration({
+    completionItems: on, hovers: on, documentSymbols: on, definitions: on, references: on, documentHighlights: on, rename: on,
+    diagnostics: on, documentRangeFormattingEdits: on, signatureHelp: on, onTypeFormattingEdits: on, codeActions: on, inlayHints: on
+  })
+}
 
 export type Problem = { uri: string; path: string; severity: number; message: string; line: number; col: number; source?: string }
 
 type Session = { id: number; key: string; caps: any; opened: Set<string> }
 const sessions = new Map<string, Promise<Session | null>>()
 const byId = new Map<number, Session>()
+// The running session per server key. Providers are registered with Monaco once per language, so they look the session up
+// here on each call: after the project changes they must reach the new server, not the one that was stopped.
+const live = new Map<string, Session>()
 const diagnostics = new Map<string, Problem[]>()
 const rawDiagnostics = new Map<string, any[]>() // as the server sent them, to hand back when asking for quick fixes
 let onProblems: (all: Problem[]) => void = () => {}
@@ -44,27 +81,8 @@ export function initLsp(opts: { onProblems: (all: Problem[]) => void; onStatus: 
   onStatus = opts.onStatus
   api().onLspNotification((id, method, params) => {
     if (method === 'workspace/applyEdit') { void applyWorkspaceEdit(params?.edit); return }
-    if (method !== 'textDocument/publishDiagnostics') return
-    // Without the project's referenced assemblies every C# error is noise ("String is not defined"): show the one real cause instead.
-    if (missingRefs && byId.get(id)?.key === 'csharp') params = { ...params, diagnostics: [] }
-    const key = norm(params.uri)
-    rawDiagnostics.set(key, params.diagnostics ?? [])
-    const model = monaco.editor.getModel(monaco.Uri.parse(params.uri))
-    const path = monaco.Uri.parse(params.uri).fsPath
-    const list: Problem[] = params.diagnostics.map((d: any) => ({
-      uri: key, path, severity: d.severity ?? 1, message: d.message, source: d.source,
-      line: d.range.start.line + 1, col: d.range.start.character + 1
-    }))
-    if (list.length) diagnostics.set(key, list); else diagnostics.delete(key)
-    if (model) {
-      monaco.editor.setModelMarkers(model, 'lsp', params.diagnostics.map((d: any) => ({
-        ...toRange(d.range), message: d.message, source: d.source, code: d.code === undefined ? undefined : String(d.code),
-        tags: d.tags,
-        severity: ({ 1: monaco.MarkerSeverity.Error, 2: monaco.MarkerSeverity.Warning,
-          3: monaco.MarkerSeverity.Info, 4: monaco.MarkerSeverity.Hint } as any)[d.severity ?? 1]
-      })))
-    }
-    onProblems([...diagnostics.values()].flat())
+    if (method === 'workspace/diagnostic/refresh') { const s = byId.get(id); if (s) for (const uri of s.opened) pullDiagnostics(s, uri); return }
+    if (method === 'textDocument/publishDiagnostics') showDiagnostics(id, params.uri, params.diagnostics ?? [], 'push')
   })
   // Edits made outside the editor (Claude in the terminal, Unity, git) to files that aren't open: without this the
   // server keeps its startup copy of them and reports names they now define as missing.
@@ -80,8 +98,62 @@ export function initLsp(opts: { onProblems: (all: Problem[]) => void; onStatus: 
   })
 }
 
+// Diagnostics for one file, whether the server sent them (publishDiagnostics) or was asked for them (pull diagnostics).
+// A server can do both with different sets (rust-analyzer: its own analysis when asked, cargo check's results sent), so
+// each kind replaces only its own earlier set and the file shows both.
+const byKind = new Map<string, { push: any[]; pull: any[] }>()
+function showDiagnostics(sessionId: number, uri: string, incoming: any[], kind: 'push' | 'pull'): void {
+  // Without the project's referenced assemblies every C# error is noise ("String is not defined"): show the one real cause instead.
+  if (missingRefs && byId.get(sessionId)?.key === 'csharp') incoming = []
+  const key = norm(uri)
+  const both = byKind.get(key) ?? { push: [], pull: [] }
+  both[kind] = incoming
+  byKind.set(key, both)
+  const diags = [...both.pull, ...both.push]
+  rawDiagnostics.set(key, diags)
+  const model = monaco.editor.getModel(monaco.Uri.parse(uri))
+  const path = monaco.Uri.parse(uri).fsPath
+  const list: Problem[] = diags.map((d: any) => ({
+    uri: key, path, severity: d.severity ?? 1, message: d.message, source: d.source,
+    line: d.range.start.line + 1, col: d.range.start.character + 1
+  }))
+  if (list.length) diagnostics.set(key, list); else diagnostics.delete(key)
+  if (model) {
+    monaco.editor.setModelMarkers(model, 'lsp', diags.map((d: any) => ({
+      ...toRange(d.range), message: d.message, source: d.source, code: d.code === undefined ? undefined : String(typeof d.code === 'object' ? d.code.value : d.code),
+      tags: d.tags,
+      severity: ({ 1: monaco.MarkerSeverity.Error, 2: monaco.MarkerSeverity.Warning,
+        3: monaco.MarkerSeverity.Info, 4: monaco.MarkerSeverity.Hint } as any)[d.severity ?? 1]
+    })))
+  }
+  onProblems([...diagnostics.values()].flat())
+}
+// Pull diagnostics (LSP 3.17): servers such as TypeScript 7's only answer when asked, after each change.
+const pullTimers = new Map<string, number>()
+const resultIds = new Map<string, string>()
+function pullDiagnostics(s: Session, uri: string, delay = 0): void {
+  if (!s.caps.diagnosticProvider) return
+  const k = `${s.id} ${uri}`
+  clearTimeout(pullTimers.get(k))
+  pullTimers.set(k, window.setTimeout(async () => {
+    pullTimers.delete(k)
+    if (!s.opened.has(uri) || live.get(s.key) !== s) return
+    const r = await api().lspRequest(s.id, 'textDocument/diagnostic', { textDocument: { uri }, previousResultId: resultIds.get(k) }).catch(() => null)
+    if (!r || !s.opened.has(uri)) return
+    if (r.resultId) resultIds.set(k, r.resultId)
+    if (r.kind === 'full') showDiagnostics(s.id, uri, r.items ?? [], 'pull')
+    // Other files the change affected, when the server says so.
+    for (const [other, rep] of Object.entries<any>(r.relatedDocuments ?? {})) if (rep?.kind === 'full') showDiagnostics(s.id, other, rep.items ?? [], 'pull')
+  }, delay))
+}
+// With interFileDependencies, an edit in one file can change another's errors: ask again for every open file.
+function pullAll(s: Session, changed: string): void {
+  pullDiagnostics(s, changed, 400)
+  if (s.caps.diagnosticProvider?.interFileDependencies) for (const uri of s.opened) if (uri !== changed) pullDiagnostics(s, uri, 1200)
+}
+
 export function setLspRoot(dir: string): void {
-  if (root && root !== dir) { api().lspStopAll(); sessions.clear(); byId.clear(); diagnostics.clear(); rawDiagnostics.clear(); onProblems([]) }
+  if (root && root !== dir) { api().lspStopAll(); sessions.clear(); byId.clear(); diagnostics.clear(); rawDiagnostics.clear(); byKind.clear(); onProblems([]); live.clear(); builtinTypeScript(true) }
   if (root !== dir) api().watchTree(dir)
   root = dir
   void checkCSharpRefs(dir)
@@ -136,10 +208,31 @@ function syncKind(caps: any): number {
 }
 
 async function startSession(key: string): Promise<Session | null> {
-  const r = await api().lspStart(key, root)
-  if (r.error || r.id === undefined) { onStatus(`${key}: ${r.error}`); return null }
-  onStatus(`${key}: starting…`)
-  const init = await api().lspRequest(r.id, 'initialize', {
+  // A server can be installed and still not work here: typescript-language-server with only TypeScript 7 around,
+  // rustup's rust-analyzer proxy without the component. When one stops while starting, try the next one installed.
+  let from = 0, firstError = ''
+  for (;;) {
+    const r = await api().lspStart(key, root, from)
+    if (r.error || r.id === undefined) { failed(key, firstError || (r.error ?? 'could not be started')); return null }
+    onStatus(`${SERVER_NAME[key] ?? key}: starting…`)
+    const init = await api().lspRequest(r.id, 'initialize', initializeParams()).catch((e) => { firstError ||= `stopped while starting (${e.message})`; return null })
+    if (init) return ready(key, r.id, init)
+    if (r.next === undefined) { failed(key, firstError); return null }
+    from = r.next
+  }
+}
+function ready(key: string, id: number, init: any): Session {
+  api().lspNotify(id, 'initialized', {})
+  const s: Session = { id, key, caps: init.capabilities, opened: new Set() }
+  byId.set(id, s)
+  live.set(key, s)
+  if (key === 'typescript') builtinTypeScript(false)
+  registerProviders(s)
+  onStatus(`${SERVER_NAME[key] ?? key}: ready`)
+  return s
+}
+function initializeParams(): object {
+  return {
     processId: null,
     rootUri: monaco.Uri.file(root).toString(),
     workspaceFolders: [{ uri: monaco.Uri.file(root).toString(), name: root.split(/[\\/]/).pop() }],
@@ -169,18 +262,11 @@ async function startSession(key: string): Promise<Session | null> {
         signatureHelp: { signatureInformation: { documentationFormat: ['markdown', 'plaintext'] } },
         documentSymbol: { hierarchicalDocumentSymbolSupport: true },
         definition: {}, references: {}, formatting: {}, rename: { prepareSupport: false },
-        publishDiagnostics: {}
+        publishDiagnostics: {}, diagnostic: { dynamicRegistration: false, relatedDocumentSupport: true }
       },
-      workspace: { workspaceFolders: true, configuration: true, didChangeWatchedFiles: { dynamicRegistration: false }, applyEdit: true, workspaceEdit: { documentChanges: true }, executeCommand: {} }
+      workspace: { workspaceFolders: true, configuration: true, didChangeWatchedFiles: { dynamicRegistration: false }, applyEdit: true, workspaceEdit: { documentChanges: true }, executeCommand: {}, diagnostics: { refreshSupport: true } }
     }
-  }).catch((e) => { onStatus(`${key}: init failed (${e.message})`); return null })
-  if (!init) return null
-  api().lspNotify(r.id, 'initialized', {})
-  const s: Session = { id: r.id, key, caps: init.capabilities, opened: new Set() }
-  byId.set(r.id, s)
-  registerProviders(s)
-  onStatus(`${key}: ready`)
-  return s
+  }
 }
 
 function sessionFor(lang: string): Promise<Session | null> | null {
@@ -203,8 +289,9 @@ export async function attachModel(model: monaco.editor.ITextModel): Promise<void
     if (s.opened.has(uri) || model.isDisposed()) return
     s.opened.add(uri)
     api().lspNotify(s.id, 'textDocument/didOpen', {
-      textDocument: { uri, languageId: model.getLanguageId(), version: model.getVersionId(), text: model.getValue() }
+      textDocument: { uri, languageId: lspLanguageId(model.uri.path, model.getLanguageId()), version: model.getVersionId(), text: model.getValue() }
     })
+    pullDiagnostics(s, uri)
   }
   open()
   model.onDidChangeContent((e) => {
@@ -216,17 +303,18 @@ export async function attachModel(model: monaco.editor.ITextModel): Promise<void
         ? [{ text: model.getValue() }]
         : e.changes.map((c) => ({ range: fromRange(c.range), rangeLength: c.rangeLength, text: c.text }))
     })
+    pullAll(s, uri)
   })
   model.onWillDispose(() => {
     if (s.opened.delete(uri)) api().lspNotify(s.id, 'textDocument/didClose', { textDocument: { uri } })
-    diagnostics.delete(norm(uri)); rawDiagnostics.delete(norm(uri))
+    diagnostics.delete(norm(uri)); rawDiagnostics.delete(norm(uri)); byKind.delete(norm(uri)); resultIds.delete(`${s.id} ${uri}`)
     onProblems([...diagnostics.values()].flat())
   })
 }
 
 export function didSave(model: monaco.editor.ITextModel): void {
   const p = sessionFor(model.getLanguageId())
-  p?.then((s) => s && api().lspNotify(s.id, 'textDocument/didSave', { textDocument: textDocId(model), text: model.getValue() }))
+  p?.then((s) => { if (!s) return; api().lspNotify(s.id, 'textDocument/didSave', { textDocument: textDocId(model), text: model.getValue() }); pullAll(s, model.uri.toString()) })
 }
 
 // ---- providers ----
@@ -256,7 +344,10 @@ void SYMKIND
 
 const registered = new Set<string>()
 function registerProviders(s: Session): void {
-  const req = (method: string, params: unknown) => api().lspRequest(s.id, method, params).catch(() => null)
+  const req = (method: string, params: unknown) => {
+    const cur = live.get(s.key)
+    return cur ? api().lspRequest(cur.id, method, params).catch(() => null) : Promise.resolve(null)
+  }
   for (const lang of LANGS_FOR[s.key]) {
     if (registered.has(lang)) continue
     registered.add(lang)
@@ -403,7 +494,7 @@ function registerProviders(s: Session): void {
         const actions: monaco.languages.CodeAction[] = (res ?? []).map((a: any) => ({
           title: a.title, kind: a.kind ?? (typeof a.command === 'string' ? 'quickfix' : undefined), isPreferred: a.isPreferred,
           disabled: a.disabled?.reason,
-          command: { id: APPLY_ACTION, title: a.title, arguments: [s.id, a] }
+          command: { id: APPLY_ACTION, title: a.title, arguments: [live.get(s.key)?.id ?? s.id, a] }
         }))
         return { actions, dispose() {} }
       }

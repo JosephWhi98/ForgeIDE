@@ -25,8 +25,8 @@ if (T && !(window as any).api) {
   const dapEvent: ((id: number, event: string, body: any) => void)[] = []
   const dapExit: ((id: number) => void)[] = []
   const send = (id: number, msg: object) => inv<boolean>('rpc_send', { id, body: JSON.stringify(msg) })
-  async function start(kind: 'lsp' | 'dap', key: string, cwd: string): Promise<{ id?: number; error?: string }> {
-    const r = await inv<{ id?: number; error?: string }>('rpc_start', { kind, key, cwd })
+  async function start(kind: 'lsp' | 'dap', key: string, cwd: string, from = 0): Promise<{ id?: number; error?: string; next?: number }> {
+    const r = await inv<{ id?: number; error?: string; next?: number }>('rpc_start', { kind, key, cwd, from })
     if (r.id !== undefined) conns.set(r.id, { kind, seq: 1, pending: new Map() })
     return r
   }
@@ -38,9 +38,10 @@ if (T && !(window as any).api) {
     if (c.kind === 'lsp') {
       if (msg.method && msg.id !== undefined) {
         // server -> client request: answer minimally so servers don't stall
-        const apply = msg.method === 'workspace/applyEdit' // edits from a quick fix command: the page applies them
+        // Passed on to the page: edits from a quick fix command, and "diagnostics changed, ask again" (pull diagnostics).
+        const apply = msg.method === 'workspace/applyEdit', refresh = msg.method === 'workspace/diagnostic/refresh'
         void send(id, { jsonrpc: '2.0', id: msg.id, result: msg.method === 'workspace/configuration' ? (msg.params?.items ?? []).map(() => null) : apply ? { applied: true } : null })
-        if (apply) lspNote.forEach((cb) => cb(id, msg.method, msg.params))
+        if (apply || refresh) lspNote.forEach((cb) => cb(id, msg.method, msg.params))
       } else if (msg.method) lspNote.forEach((cb) => cb(id, msg.method, msg.params))
       else if (msg.id !== undefined) {
         const p = c.pending.get(msg.id); if (!p) return
@@ -158,7 +159,7 @@ if (T && !(window as any).api) {
     onFileChanged: (cb) => on('fs:changed', cb) as any,
     watchTree: (root) => fire('fs_watch_tree', { root }),
     onTreeChanged: (cb) => on('fs:treeChanged', cb) as any,
-    lspStart: (key, cwd) => start('lsp', key, cwd),
+    lspStart: (key, cwd, from) => start('lsp', key, cwd, from),
     lspRequest: (id, method, params) => request(id, (_c, seq) => ({ jsonrpc: '2.0', id: seq, method, params })),
     lspNotify: (id, method, params) => void send(id, { jsonrpc: '2.0', method, params }),
     lspStopAll: () => fire('rpc_stop_kind', { kind: 'lsp' }),

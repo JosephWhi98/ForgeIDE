@@ -14,10 +14,10 @@ Requires Node 22+ (`fnm use` reads .nvmrc). Windows also needs VS Build Tools (C
 - [x] Phase 0: Electron window, Monaco editor, terminal, folder explorer
 - [x] Phase 1 (partial): tabs, save (Ctrl/Cmd+S), .txt/.md with sanitized live preview, multiple terminals, "Claude" button (runs `claude` in project root)
 - [x] File watching: open files reload when changed on disk (e.g. by Claude); explorer Refresh button
-- [x] Phase 2 (partial): LSP client with clangd (C/C++) and csharp-ls (C#): diagnostics, completion, hover, go-to-definition (cross-file), references, signature help, format, rename; Problems panel
+- [x] Phase 2 (partial): LSP client with clangd (C/C++/Objective-C), csharp-ls (C#), rust-analyzer, TypeScript, Python, Swift, shell, TOML and CMake servers (see Language servers): diagnostics, completion, hover, go-to-definition (cross-file), references, signature help, format, rename; Problems panel
 - [x] Window position/size/maximized restored (off-screen positions fall back safely); session restore (folder, open files, active tab, expanded folders, panel sizes); draggable splitters
 - [x] Find in Files (Cmd/Ctrl+Shift+F; case + regex options; skips .git/node_modules/bin/obj)
-- [x] Phase 3 (partial): auto-detected tasks (dotnet build/test/run/clean for .sln/.csproj; CMake configure/build/ctest) + custom tasks in `<project>/.ide/tasks.json` (`[{"label":"..","command":"..","cwd":"optional","group":"build"}]`); Output panel with clickable MSBuild/clang/gcc errors; Cmd/Ctrl+Shift+B runs the first build task; Stop button
+- [x] Phase 3 (partial): auto-detected tasks (dotnet build/test/run/clean for .sln/.csproj; CMake configure/build/ctest; Cargo, npm scripts, SwiftPM, Make: see Build and run tasks) + custom tasks in `<project>/.ide/tasks.json` (`[{"label":"..","command":"..","cwd":"optional","group":"build"}]`); Output panel with clickable MSBuild/clang/gcc errors; Cmd/Ctrl+Shift+B runs the first build task; Stop button
 - [x] Rider-style UI: unified title bar, rounded tool-window "islands", tool-window rails, pill tabs with close buttons, breadcrumbs + info in status bar
 - [x] Dockable tool windows: drag a rail icon or dock tab to the left / right / bottom drop zones (layout, sizes and visibility persist); drag editor tabs to reorder
 - [x] Solution Explorer: reads .sln / .slnx (solution folders, project counts) or loose .csproj files; each project shows Dependencies (framework, NuGet packages, project references) + its files (bin/obj hidden). Toggle Solution/Project (file) view with the swap button.
@@ -26,8 +26,28 @@ Requires Node 22+ (`fnm use` reads .nvmrc). Windows also needs VS Build Tools (C
 - [ ] Phase 2 remaining: Roslyn LS option, ripgrep-backed search for huge repos
 
 ## Language servers
-- C/C++: `clangd` on PATH (macOS: Xcode CLT). Needs `compile_commands.json` in the project or build/ (CMake: -DCMAKE_EXPORT_COMPILE_COMMANDS=ON).
-- C#: `dotnet tool install --global csharp-ls`. Open the folder containing the .sln/.csproj.
+Each language's server starts when the first file of that language opens, if it is installed (Electron: `src/main/lsp.ts`, Tauri: `src-tauri/src/rpc.rs`; the renderer maps languages to servers in `src/renderer/lsp.ts`). When one is missing, the status bar says how to install it. Servers are looked up on the login shell's PATH plus `~/.dotnet/tools` and `~/.cargo/bin`; never in the project folder, so opening a folder does not run programs from it.
+
+| Language | Server (first one found is used) | Install |
+|---|---|---|
+| C, C++, Objective-C (.m/.mm) | `clangd` | macOS: Xcode CLT. Needs `compile_commands.json` in the project or build/ (CMake: -DCMAKE_EXPORT_COMPILE_COMMANDS=ON) |
+| C# | `csharp-ls` | `dotnet tool install --global csharp-ls`. Open the folder containing the .sln/.csproj |
+| Rust | `rust-analyzer` | `rustup component add rust-analyzer` (rustup's proxy is in ~/.cargo/bin even without the component; then it stops at once and the IDE says so) |
+| TypeScript, JavaScript (.ts/.tsx/.js/.jsx/.mjs/.cjs) | `typescript-language-server --stdio`, then TypeScript 7's `tsc --lsp --stdio`, then `tsgo --lsp --stdio` | `npm install -g typescript`. TypeScript 7 has no tsserver.js, so typescript-language-server only works with TypeScript 5/6; when it fails to start, the next one is tried |
+| Python | `pyright-langserver`, `basedpyright-langserver`, `pylsp`, `jedi-language-server` | `npm install -g pyright` |
+| Swift | `sourcekit-lsp` | Xcode / Swift toolchain. Full cross-file results need a SwiftPM package; Xcode projects get single-file help |
+| Shell (.sh/.bash/.zsh) | `bash-language-server start` | `npm install -g bash-language-server` |
+| TOML | `taplo lsp stdio` | `brew install taplo` |
+| CMake | `cmake-language-server` | `pip install cmake-language-server` |
+
+- If a server is found but stops during `initialize`, the next installed one for that language is tried (`lspStart(key, cwd, from)` returns `next`).
+- Pull diagnostics (LSP 3.17 `textDocument/diagnostic`) are supported as well as pushed ones; TypeScript 7 only does pull. The client asks again after edits and saves, and for every open file when the server reports cross-file dependencies or sends `workspace/diagnostic/refresh`. Pushed and pulled sets for a file are kept apart and shown together: rust-analyzer pulls its own analysis and pushes `cargo check` results.
+- Until a TypeScript server is running, Monaco's built-in TypeScript service handles .ts/.js (open files only, JSX allowed, "cannot find module" errors hidden because it cannot see node_modules). It is switched off once the server is ready, so the two don't both answer.
+- Syntax highlighting without a server: everything Monaco ships (Go, Java, Kotlin, Lua, Ruby, PHP, SQL, PowerShell, Dockerfile, YAML, INI, WGSL, …) plus grammars in `src/renderer/languages.ts` for TOML, GLSL, HLSL (incl. Unity .shader/.cginc), Metal, CMake and Makefiles. File types are mapped in `src/renderer/lang.ts`. Makefiles always indent with real tabs, whatever the "insert spaces" setting says.
+- Verified by script against the Electron backend code: rust-analyzer (pushed and pulled diagnostics), pyright, bash-language-server, sourcekit-lsp, clangd on Objective-C, and TypeScript 7 (`tsc --lsp`, after typescript-language-server failed to start), each with diagnostics, hover and completion; the "installed but stops" path (rustup's proxy without the component) and "not installed" (taplo); the grammars by tokenizing samples in Electron. Not verified: the UI end to end with these servers, taplo, cmake-language-server, Windows (.cmd servers are started through a shell there).
+
+## Build and run tasks
+Detected from the project (plus `.ide/tasks.json`): dotnet (.sln/.csproj), CMake, and, at the top level or one folder down, Cargo (build/run/test/check/clippy; a workspace member is covered by its workspace), `package.json` scripts (run with pnpm, yarn or bun when their lock file is there, otherwise npm; npm's own lifecycle scripts and pre/post hooks are left out), Swift packages (`Package.swift`) and a top-level Makefile.
 - [x] C# debugging via netcoredbg (DAP): gutter breakpoints (click or F9, saved per project), Debug button / F5 builds then launches, Debug tool window with call stack + expandable variables, resume/step over/into/out/pause/stop (F5, F10, F11, ⇧F11, ⇧F5), program output goes to the Output panel. Tested with real netcoredbg 3.2.0 on a console app (breakpoint, step, variables); output path is resolved via MSBuild so `Directory.Build.props` ArtifactsPath layouts work. Conditional breakpoints (right-click the gutter or editor), Watch panel (+ button / right-click → Add to Watch) and hover evaluation work while paused.
 - [x] Test explorer: finds test projects (Microsoft.NET.Test.Sdk), discovers tests, runs all / class / single test via `dotnet test` (TRX results, failure messages)
 - [x] Explorer right-click: new file/folder, rename, delete (to Trash), reveal, terminal here, copy path; project nodes: build/debug

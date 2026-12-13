@@ -62,11 +62,18 @@ const BADGES: Record<string, [string, string]> = {
   c: ['C', '#5b9bf0'], h: ['H', '#9aa7b8'], hpp: ['H', '#9aa7b8'], md: ['M↓', '#6bb0e6'], txt: ['T', '#9da0a8'],
   json: ['{}', '#e5c07b'], xml: ['<>', '#e0884e'], csproj: ['P', '#a371f7'], sln: ['S', '#a371f7'],
   ts: ['TS', '#4a90d9'], js: ['JS', '#e5c24a'], html: ['<>', '#e0884e'], css: ['#', '#5aa6d6'], py: ['Py', '#6aa5d8'],
-  yml: ['Y', '#c97b7b'], yaml: ['Y', '#c97b7b'], cmake: ['▲', '#6fbf73']
+  yml: ['Y', '#c97b7b'], yaml: ['Y', '#c97b7b'], cmake: ['▲', '#6fbf73'],
+  rs: ['RS', '#de8a5a'], toml: ['T', '#9c8fd6'], swift: ['SW', '#f0754e'], m: ['M', '#7aa3e0'], mm: ['M+', '#7aa3e0'],
+  tsx: ['TX', '#4a90d9'], jsx: ['JX', '#e5c24a'], mjs: ['JS', '#e5c24a'], cjs: ['JS', '#e5c24a'], mts: ['TS', '#4a90d9'], scss: ['#', '#cf6a9c'],
+  go: ['GO', '#5cc4d6'], java: ['J', '#d9823b'], kt: ['K', '#a77bf3'], lua: ['L', '#6a7fd8'], rb: ['RB', '#d55d5d'], php: ['P', '#8b8fd0'],
+  sh: ['$', '#8fbf6a'], bash: ['$', '#8fbf6a'], zsh: ['$', '#8fbf6a'], ps1: ['PS', '#5a9bd6'], bat: ['>', '#9da0a8'], cmd: ['>', '#9da0a8'],
+  hlsl: ['SH', '#c678dd'], hlsli: ['SH', '#c678dd'], glsl: ['SH', '#c678dd'], vert: ['SH', '#c678dd'], frag: ['SH', '#c678dd'], comp: ['SH', '#c678dd'],
+  wgsl: ['SH', '#c678dd'], metal: ['SH', '#c678dd'], shader: ['SH', '#c678dd'], cginc: ['SH', '#c678dd'],
+  sql: ['DB', '#d4a35a'], plist: ['<>', '#e0884e'], vcxproj: ['P', '#a371f7'], mk: ['▲', '#6fbf73'], makefile: ['▲', '#6fbf73'], dockerfile: ['D', '#4a9fd8']
 }
 export function fileBadge(name: string): HTMLElement {
   const lower = name.toLowerCase()
-  const ext = lower === 'cmakelists.txt' ? 'cmake' : lower.split('.').pop() ?? ''
+  const ext = lower === 'cmakelists.txt' ? 'cmake' : lower === 'gnumakefile' ? 'makefile' : lower.split('.').pop() ?? ''
   const [text, color] = BADGES[ext] ?? ['', '#868a91']
   const el = document.createElement('span')
   el.className = 'fbadge'

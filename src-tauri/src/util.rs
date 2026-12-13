@@ -23,10 +23,11 @@ pub fn tools_dirs(app: &tauri::AppHandle) -> Vec<PathBuf> {
 
 pub fn home() -> PathBuf { dirs::home_dir().unwrap_or_else(|| PathBuf::from("/")) }
 
-/// PATH with ~/.dotnet/tools appended (csharp-ls, netcoredbg installed as dotnet tools).
-pub fn path_with_dotnet_tools() -> String {
+/// PATH with the folders `dotnet tool install` and `cargo install`/rustup put programs in appended (csharp-ls, netcoredbg,
+/// rust-analyzer), for apps whose login shell does not add them.
+pub fn path_with_tools() -> String {
     let sep = if cfg!(windows) { ";" } else { ":" };
-    format!("{}{}{}", std::env::var("PATH").unwrap_or_default(), sep, home().join(".dotnet").join("tools").display())
+    format!("{}{sep}{}{sep}{}", std::env::var("PATH").unwrap_or_default(), home().join(".dotnet").join("tools").display(), home().join(".cargo").join("bin").display())
 }
 
 pub struct Out { pub ok: bool, pub code: i32, pub stdout: String, pub stderr: String }
@@ -103,12 +104,14 @@ fn plain_path(s: &str) -> String {
 }
 
 /// Is `name` an executable somewhere on PATH?
-pub fn on_path(name: &str, path: &str) -> bool {
-    let exts: &[&str] = if cfg!(windows) { &[".exe", ".cmd", ""] } else { &[""] };
+pub fn on_path(name: &str, path: &str) -> bool { find_on_path(name, path).is_some() }
+/// Where `name` is on PATH. On Windows npm installs programs as .cmd files, which `Command` runs when given their full path.
+pub fn find_on_path(name: &str, path: &str) -> Option<PathBuf> {
+    let exts: &[&str] = if cfg!(windows) { &[".exe", ".cmd", ".bat", ""] } else { &[""] };
     for dir in std::env::split_paths(path) {
-        for e in exts { if dir.join(format!("{name}{e}")).is_file() { return true; } }
+        for e in exts { let p = dir.join(format!("{name}{e}")); if p.is_file() { return Some(p); } }
     }
-    false
+    None
 }
 
 pub fn mtime_ms(p: &Path) -> f64 {

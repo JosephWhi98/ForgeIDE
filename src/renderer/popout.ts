@@ -17,6 +17,7 @@ import type { Api, PopoutInit } from '../preload'
 import { settings, applySettings, sanitize, currentTermTheme, TERM_FONT } from './settings'
 import { applyTheme, themeById } from './themes'
 import { langFor, baseName } from './lang'
+import './languages'
 import { enableTermPaste } from './term-paste'
 
 declare global { interface Window { api: Api } }

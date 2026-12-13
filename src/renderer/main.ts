@@ -26,7 +26,8 @@ import { initAiComplete, aiSettingsChanged } from './ai-complete'
 import { initAiAssist } from './ai-assist'
 import { registerCSharpSnippets } from './snippets'
 import { initDocks, registerWindow, unregisterWindow, activateWindow, renderDocks, getLayout, setLayout, moveKind, moveWin, type ToolWin } from './dock'
-import { langFor, baseName } from './lang'
+import { langFor, baseName, insertSpacesFor } from './lang'
+import './languages'
 import { enableTermPaste } from './term-paste'
 import { ICONS, fillIcons, icon, fileBadge } from './icons'
 import { projectSources, sourceKey } from './project-sources'
@@ -419,7 +420,8 @@ function updateStatusBar(): void {
   if (!m || !active) { for (const id of ['sb-pos', 'sb-lang', 'sb-eol', 'sb-indent']) $(id).textContent = ''; return }
   const pos = editor.getPosition()
   $('sb-pos').textContent = pos ? `${pos.lineNumber}:${pos.column}` : ''
-  $('sb-lang').textContent = LANG_LABEL[m.getLanguageId()] ?? m.getLanguageId()
+  const lang = m.getLanguageId()
+  $('sb-lang').textContent = LANG_LABEL[lang] ?? monaco.languages.getLanguages().find((l) => l.id === lang)?.aliases?.[0] ?? lang
   $('sb-eol').textContent = m.getEOL() === '\r\n' ? 'CRLF' : 'LF'
   const o = m.getOptions()
   $('sb-indent').textContent = o.insertSpaces ? `${o.tabSize} spaces` : 'Tab'
@@ -466,7 +468,7 @@ async function openFile(path: string, restore?: { text: string }): Promise<void>
   const text = restore ? restore.text : await api.readFile(path)
   const model = monaco.editor.createModel(text, langFor(path), monaco.Uri.file(path))
   const d: Doc = { path, model, dirty: !!restore, pinned: false }
-  model.updateOptions({ tabSize: settings.tabSize, insertSpaces: settings.insertSpaces })
+  model.updateOptions({ tabSize: settings.tabSize, insertSpaces: insertSpacesFor(model.getLanguageId(), settings.insertSpaces) })
   let saveTimer: number | undefined
   model.onDidChangeContent(() => {
     if (!d.dirty) { d.dirty = true; renderTabs() }
